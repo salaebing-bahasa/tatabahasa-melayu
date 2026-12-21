@@ -804,7 +804,7 @@
     if (!A.guru()) { app.innerHTML = `<section class="section"><div class="wrap"><div class="section-head"><h1>${B("Halaman Pensyarah", "หน้าอาจารย์")}</h1></div><div class="note" role="note"><p>${B("Halaman ini hanya untuk pensyarah kursus.", "หน้านี้สำหรับอาจารย์ผู้สอนเท่านั้น")}</p></div><p><a class="btn btn-line" href="#/papan">${B("Ke Papan Saya", "ไปที่แดชบอร์ดของฉัน")}</a></p></div></section>`; return false; }
     return true;
   }
-  function guru(uid) {
+  function guru(uid, bahagian) {
     setNav(""); document.title = `Halaman Pensyarah · หน้าอาจารย์ | ${C.code}`;
     if (!guruPintu()) return;
     app.innerHTML = `<section class="section"><div class="wrap guru"><p class="pp-muat" aria-live="polite">${B("Memuatkan data kelas…", "กำลังโหลดข้อมูลทั้งชั้น…")}</p></div></section>`;
@@ -812,7 +812,7 @@
     window.TBAkaun.dataKelas().then(d => {
       if (!/^#\/guru/.test(location.hash)) return;
       if (!d) { app.innerHTML = `<section class="section"><div class="wrap"><p>${B("Tiada akses.", "ไม่มีสิทธิ์เข้าถึง")}</p></div></section>`; return; }
-      uid ? guruPelajar(d, uid) : guruKelas(d);
+      uid ? (bahagian === "sijil" ? guruSijil(d, uid) : guruPelajar(d, uid)) : guruKelas(d);
     }).catch(e => {
       console.error(e);
       app.innerHTML = `<section class="section"><div class="wrap"><div class="note nota-amaran" role="alert"><p>${B("Data tidak dapat dimuatkan. Pastikan peraturan firestore.rules terkini telah diterbitkan.", "โหลดข้อมูลไม่ได้ ตรวจสอบว่าได้ Publish กฎ firestore.rules ล่าสุดแล้ว")}<br><small>${esc(e && (e.code || e.message) || "")}</small></p></div></div></section>`;
@@ -903,8 +903,9 @@
     $$("[data-eksport]", app).forEach(b => b.onclick = () => {
       const jenis = b.dataset.eksport;
       if (jenis === "pelajar") muatTurunCSV(`0113131-pelajar-${hari}.csv`, [
-        ["no_pelajar", "kumpulan", "nama_penuh", "nama_google", "emel", "kemajuan_%", "bab_selesai", "bab_lulus", "purata_kuiz_%", "jumlah_jawapan", "jawapan_betul", "ketepatan_%", "aktif_terakhir", "daftar", "sijil", ...CH.map(c => `kuiz_bab${c.no}_terbaik_%`), ...CH.map(c => `latihan_bab${c.no}_%`)],
+        ["no_pelajar", "kumpulan", "nama_penuh", "nama_google", "emel", "kemajuan_%", "bab_selesai", "bab_lulus", "purata_kuiz_%", "jumlah_jawapan", "jawapan_betul", "ketepatan_%", "aktif_terakhir", "daftar", "sijil", "no_sijil", ...CH.map(c => `kuiz_bab${c.no}_terbaik_%`), ...CH.map(c => `latihan_bab${c.no}_%`)],
         ...senarai.map(i => { const rb = ringkasJawapan(i.p.jawapan || []).perBab; return [i.p.profil ? i.p.profil.no : "", i.p.profil ? i.p.profil.kumpulan : "", i.p.profil ? i.p.profil.namaPenuh : "", i.p.nama, i.p.emel, i.kemajuan, i.selesai, i.lulus, i.purata, i.nj, i.ok, i.tepat, tarikhCSV(i.aktif), tarikhCSV(i.p.dicipta), i.rows.every(r => r.d && r.lulus) ? (i.p.sijil ? tarikhCSV(i.p.sijil.masa) : "layak") : "",
+          i.rows.every(r => r.d && r.lulus) && i.p.sijil ? (i.p.sijil.kod || "") : "",
           ...i.rows.map(rw => rw.k ? pct(rw.k.best, rw.k.all) : ""), ...CH.map(c => rb[c.no] ? pct(rb[c.no].ok, rb[c.no].n) : "")]; })]);
       if (jenis === "jawapan") muatTurunCSV(`0113131-jawapan-${hari}.csv`, [
         ["no_pelajar", "kumpulan", "nama", "emel", "masa", "bab", "jenis", "latihan", "item", "soalan", "jawapan", "betul", "laluan"],
@@ -929,6 +930,12 @@
         <div class="kj-kad"><p class="kj-label">${B("Purata kuiz", "คะแนนเฉลี่ย")}</p><p class="kj-nilai">${i.purata == null ? "—" : i.purata + "<small>%</small>"}</p></div>
         <div class="kj-kad"><p class="kj-label">${B("Jawapan latihan", "คำตอบแบบฝึกหัด")}</p><p class="kj-nilai">${i.nj}<small> · ${i.tepat == null ? "—" : i.tepat + "%"}</small></p></div>
       </div>
+      ${(() => {
+        const layak = i.rows.every(r => r.d && r.lulus);
+        if (layak && p.sijil) return `<div class="note" role="note"><p>🎓 ${B(`Sijil telah dijana pada ${tarikh(p.sijil.masa)} · No. ${esc(p.sijil.kod || "—")}`, `ออกเกียรติบัตรแล้วเมื่อ ${tarikhCSV(p.sijil.masa)}`)}</p><p><a class="btn btn-solid" href="#/guru/${encodeURIComponent(p.uid)}/sijil">${B("Lihat sijil", "ดูเกียรติบัตร")}</a></p></div>`;
+        if (layak) return `<div class="note" role="note"><p>🎓 ${B("Layak menerima sijil, tetapi pelajar belum membuka halaman sijil.", "ผ่านเงื่อนไขแล้ว แต่นิสิตยังไม่ได้เปิดหน้าเกียรติบัตร")}</p></div>`;
+        return `<p class="kj-cara">${B(`Sijil: ${i.rows.filter(r => r.d && r.lulus).length}/${CH.length} bab lulus`, `เกียรติบัตร: ผ่าน ${i.rows.filter(r => r.d && r.lulus).length}/${CH.length} บท`)}</p>`;
+      })()}
       <h2 class="kj-h2">${B("Mengikut bab", "รายบท")}</h2>
       <div class="tbl-wrap"><table class="kj-jadual">${th(B("Bab", "บท"), B("Tajuk", "ชื่อบท"), B("Status", "สถานะ"), B("Kuiz terbaik", "คะแนนสูงสุด"), B("Cubaan", "ครั้ง"), B("Latihan", "แบบฝึกหัด"))}<tbody>
         ${CH.map((c, k) => { const s = i.rows[k], b = r.perBab[c.no]; return `<tr><td>${c.no}</td><td lang="ms">${c.ms}</td><td>${s.label}</td><td>${s.k ? `${s.k.best}/${s.k.all} (${pct(s.k.best, s.k.all)}%)` : "—"}</td><td>${s.k ? s.k.cuba : "—"}</td><td>${b ? `${b.ok}/${b.n} (${pct(b.ok, b.n)}%)` : "—"}</td></tr>`; }).join("")}
@@ -1125,12 +1132,20 @@
     let sj = A.sijil();
     if (!sj) { try { sj = await A.rekodSijil(kod); } catch (e) { console.error(e); sj = { kod, masa: Date.now() }; } }
     if (!/^#\/sijil/.test(location.hash)) return;
-    const t = sj.masa || Date.now();
     app.innerHTML = `<section class="section sj-halaman"><div class="wrap">
       <div class="sj-alat"><a href="#/papan">← ${B("Papan Saya", "แดชบอร์ด")}</a>
         <button type="button" class="btn btn-solid" id="sj-cetak">${B("Cetak / Simpan PDF", "พิมพ์ / บันทึกเป็น PDF")}</button></div>
       <p class="kj-cara sj-petua">${B("Pada tetingkap cetak, pilih “Simpan sebagai PDF”, orientasi Landskap, dan hidupkan “Grafik latar belakang”.", "ในหน้าต่างพิมพ์ เลือก “บันทึกเป็น PDF” แนวนอน และเปิด “กราฟิกพื้นหลัง”")}</p>
-      <div class="sj-kertas" id="sj-kertas">
+      ${kertasSijil(pr, sj.kod || kod, sj.masa || Date.now(), L.purata)}
+      </div></section>`;
+    $("#sj-cetak").onclick = () => window.print();
+    window.scrollTo(0, 0);
+  }
+
+  /* Kertas sijil: dikongsi oleh halaman pelajar dan halaman pensyarah
+     ตัวเกียรติบัตร: ใช้ร่วมกันระหว่างหน้านิสิตและหน้าอาจารย์ */
+  function kertasSijil(pr, noSijil, t, purata) {
+    return `<div class="sj-kertas" id="sj-kertas">
         <div class="sj-bingkai">
           <img class="sj-logo" src="assets/img/logo-fakulti-400.png" alt="Fakulti Kemanusiaan dan Sains Sosial, Universiti Thaksin">
           <p class="sj-tajuk" lang="ms">Sijil Penyempurnaan Kursus</p>
@@ -1141,15 +1156,37 @@
           <p class="sj-isi" lang="ms">telah berjaya menamatkan semua 13 bab pembelajaran dalam talian bagi kursus</p>
           <p class="sj-kursus"><span lang="ms">${C.code} ${C.ms}</span><span>${C.code} ${C.th}</span></p>
           <p class="sj-isi">ได้เรียนบทเรียนออนไลน์ครบทั้ง 13 บท และผ่านแบบทดสอบท้ายบททุกบท<br>
-            <span lang="ms">${C.termMs}</span> · ${C.term}<br><span lang="ms">Purata skor kuiz</span> · คะแนนแบบทดสอบเฉลี่ย ${L.purata}%</p>
+            <span lang="ms">${C.termMs}</span> · ${C.term}<br><span lang="ms">Purata skor kuiz</span> · คะแนนแบบทดสอบเฉลี่ย ${purata}%</p>
           <div class="sj-kaki">
             <div class="sj-tarikh"><p>${tarikhPanjang(t, "ms-MY")}</p><p>${tarikhPanjang(t, "th-TH")}</p></div>
             <div class="sj-ttd"><span class="sj-garis"></span><p lang="ms">Penolong Profesor Muhammad Salaebing</p><p>ผศ.มูหำหมัด สาแลบิง</p><p class="sj-jawatan" lang="ms">Pensyarah kursus · อาจารย์ผู้สอน</p></div>
           </div>
-          <p class="sj-nombor">No. sijil · เลขที่ ${esc(sj.kod || kod)}</p>
+          <p class="sj-nombor">No. sijil · เลขที่ ${esc(noSijil)}</p>
           <p class="sj-nota">${esc(C.facultyMs)}, Universiti Thaksin · ${esc(C.faculty)} มหาวิทยาลัยทักษิณ</p>
         </div>
-      </div></div></section>`;
+      </div>`;
+  }
+
+  /* Halaman pensyarah: lihat sijil seorang pelajar · หน้าอาจารย์: ดูเกียรติบัตรของนิสิตรายคน */
+  function guruSijil(d, uid) {
+    const p = d.pelajar.find(x => x.uid === uid);
+    const balik = `<p><a href="#/guru/${encodeURIComponent(uid)}">← ${B("Kembali kepada pelajar", "กลับไปหน้านิสิต")}</a></p>`;
+    if (!p) { app.innerHTML = `<section class="section"><div class="wrap"><p>${B("Pelajar tidak dijumpai.", "ไม่พบนิสิต")}</p><a class="btn btn-line" href="#/guru">${B("Kembali", "กลับ")}</a></div></section>`; return; }
+    const i = infoPelajar(p), layak = i.rows.every(r => r.d && r.lulus);
+    document.title = `Sijil ${namaP(p)} · เกียรติบัตร | ${C.code}`;
+    if (!layak || !p.sijil || !p.profil) {
+      const mesej = !layak
+        ? B(`Pelajar ini belum layak menerima sijil (${i.rows.filter(r => r.d && r.lulus).length}/${CH.length} bab lulus).`, `นิสิตคนนี้ยังไม่ผ่านเงื่อนไข (ผ่าน ${i.rows.filter(r => r.d && r.lulus).length}/${CH.length} บท)`)
+        : B("Pelajar ini sudah layak, tetapi belum membuka halaman sijil, jadi nombor sijil belum dijana.", "นิสิตผ่านเงื่อนไขแล้ว แต่ยังไม่ได้เปิดหน้าเกียรติบัตร จึงยังไม่มีเลขที่เกียรติบัตร");
+      app.innerHTML = `<section class="section"><div class="wrap guru">${balik}<div class="section-head"><h1>${B("Sijil", "เกียรติบัตร")} · ${esc(namaP(p))}</h1></div><div class="note" role="note"><p>${mesej}</p></div></div></section>`;
+      window.scrollTo(0, 0); return;
+    }
+    app.innerHTML = `<section class="section sj-halaman"><div class="wrap">
+      <div class="sj-alat">${balik.replace(/<\/?p>/g, "")}
+        <button type="button" class="btn btn-solid" id="sj-cetak">${B("Cetak / Simpan PDF", "พิมพ์ / บันทึกเป็น PDF")}</button></div>
+      <p class="kj-cara sj-petua">${B(`Salinan untuk pensyarah. Sijil dijana pada ${tarikh(p.sijil.masa)}; purata skor dikira daripada data terkini.`, `สำเนาสำหรับอาจารย์ ออกเกียรติบัตรเมื่อ ${tarikhCSV(p.sijil.masa)} คะแนนเฉลี่ยคำนวณจากข้อมูลล่าสุด`)}</p>
+      ${kertasSijil(p.profil, p.sijil.kod || "—", p.sijil.masa, i.purata == null ? 0 : i.purata)}
+      </div></section>`;
     $("#sj-cetak").onclick = () => window.print();
     window.scrollTo(0, 0);
   }
@@ -1586,7 +1623,7 @@
     else if (p[0] === "skor") skorSaya();
     else if (p[0] === "kata") bukuKata();
     else if (p[0] === "sijil") sijilSaya();
-    else if (p[0] === "guru") guru(p[1] ? decodeURIComponent(p[1]) : null);
+    else if (p[0] === "guru") guru(p[1] ? decodeURIComponent(p[1]) : null, p[2] || null);
     else notFound();
     /* Fokus dipindahkan ke kandungan hanya selepas navigasi, bukan semasa halaman mula dibuka (supaya pautan langkau kekal pertama)
        ย้ายโฟกัสไปเนื้อหาเฉพาะเมื่อเปลี่ยนหน้า ไม่ใช่ตอนเปิดเว็บครั้งแรก */
