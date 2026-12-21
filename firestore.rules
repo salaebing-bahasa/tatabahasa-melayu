@@ -4,6 +4,7 @@ rules_version = '2';
 // - นิสิตอ่านและเขียนได้เฉพาะข้อมูลของตัวเอง
 // - คำตอบรายข้อเพิ่มได้อย่างเดียว แก้ไขหรือลบไม่ได้ (ข้อมูลวิจัยจึงไม่ถูกเปลี่ยนภายหลัง)
 // - อาจารย์ (อีเมลในฟังก์ชัน isGuru) อ่านข้อมูลของนิสิตทุกคนได้
+// - อาจารย์ผู้สอนร่วม (isGuru0113131) อ่านได้เฉพาะข้อมูลนิสิตวิชา 0113131
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -23,9 +24,17 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.email in ['salaebing@gmail.com', 'smuhammad@tsu.ac.th'];
     }
+    // อาจารย์ผู้สอนวิชา 0113131: อ่านข้อมูลนิสิตวิชานี้ได้เท่านั้น (ไม่รวมข้อมูล Kursus BM Online ใน /bmonline)
+    // Pensyarah 0113131 sahaja: boleh membaca data pelajar kursus ini, bukan data /bmonline
+    function isGuru0113131() {
+      return isGuru()
+        || (signedIn()
+          && request.auth.token.email_verified == true
+          && request.auth.token.email in ['samsiyah@tsu.ac.th']);
+    }
 
     match /pelajar/{uid} {
-      allow read: if isOwner(uid) || isGuru();
+      allow read: if isOwner(uid) || isGuru0113131();
       allow create, update: if isOwner(uid)
         && request.resource.data.keys().hasOnly(['nama', 'emel', 'setuju', 'done', 'skor', 'akhir', 'dicipta', 'kemaskini', 'profil', 'sijil'])
         && request.resource.data.emel == request.auth.token.email
@@ -37,7 +46,7 @@ service cloud.firestore {
 
       // สมุดคำศัพท์ส่วนตัว: นิสิตเพิ่ม แก้ ลบของตัวเองได้ อาจารย์อ่านได้
       match /kata/{id} {
-        allow read: if isOwner(uid) || isGuru();
+        allow read: if isOwner(uid) || isGuru0113131();
         allow create, update: if isOwner(uid)
           && request.resource.data.keys().hasOnly(['kata', 'makna', 'nota', 'ayat', 'bab', 'hafal', 'ulang', 'masa', 'kemaskini'])
           && request.resource.data.kata is string && request.resource.data.kata.size() > 0 && request.resource.data.kata.size() <= 60
@@ -48,7 +57,7 @@ service cloud.firestore {
       }
 
       match /jawapan/{id} {
-        allow read: if isOwner(uid) || isGuru();
+        allow read: if isOwner(uid) || isGuru0113131();
         allow create: if isOwner(uid)
           && request.resource.data.keys().hasOnly(['bab', 'laluan', 'jenis', 'latihan', 'item', 'soalan', 'jawapan', 'betul', 'masa'])
           && request.resource.data.soalan is string && request.resource.data.soalan.size() <= 300
